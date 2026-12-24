@@ -359,7 +359,7 @@ private fun AppIcon(app: AppEntry, prefs: android.content.SharedPreferences, siz
     val context = LocalContext.current
     val uri = prefs.getString("icon:${app.packageName}", null)?.let(Uri::parse)
     val bitmap = remember(uri) {
-        try { uri?.let { context.contentResolver.openInputStream(it)?.use(BitmapFactory::decodeStream) } } catch (_: Exception) { null }
+        try { uri?.let { context.contentResolver.openInputStream(it)?.use { stream -> BitmapFactory.decodeStream(stream) } } } catch (_: Exception) { null }
     }
     if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.size(size).clip(RoundedCornerShape(12.dp)))
     else AndroidView(factory = { android.widget.ImageView(it).apply {
