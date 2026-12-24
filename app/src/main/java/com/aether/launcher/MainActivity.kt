@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import android.app.role.RoleManager
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -70,6 +71,11 @@ private val muted = Color(0xFFCBC7D8)
 private val accent = Color(0xFFC5B5FF)
 private val glass = Color(0xAA171521)
 private val glassStrong = Color(0xE8171521)
+
+private data class IconCacheKey(val packageName: String, val uri: String?)
+private val iconCache = object : LruCache<IconCacheKey, Bitmap>(6 * 1024) {
+    override fun sizeOf(key: IconCacheKey, value: Bitmap): Int = value.byteCount / 1024
+}
 
 class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
@@ -401,13 +407,34 @@ private fun HomeApp(app: AppEntry, prefs: android.content.SharedPreferences, mod
 @Composable
 private fun AppIcon(app: AppEntry, prefs: android.content.SharedPreferences, size: androidx.compose.ui.unit.Dp) {
     val context = LocalContext.current
-    val uri = prefs.getString("icon:${app.packageName}", null)?.let(Uri::parse)
-    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = app.packageName, key2 = uri) {
-        value = withContext(Dispatchers.IO) {
-            try {
-                if (uri != null) context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-                else app.icon.toBitmap(96, 96, Bitmap.Config.ARGB_8888)
-            } catch (_: Exception) { null }
+    val uriString = prefs.getString("icon:${app.packageName}", null)
+    val uri = remember(uriString) { uriString?.let(Uri::parse) }
+    val cacheKey = remember(app.packageName, uriString) { IconCacheKey(app.packageName, uriString) }
+    val bitmap by produceState<Bitmap?>(initialValue = iconCache.get(cacheKey), key1 = cacheKey) {
+        val cached = iconCache.get(cacheKey)
+        if (cached != null) {
+            value = cached
+        } else {
+            value = withContext(Dispatchers.IO) {
+                try {
+                    val decoded = if (uri != null) {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                        val largest = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+                        val sample = Integer.highestOneBit((largest / 192).coerceAtLeast(1))
+                        context.contentResolver.openInputStream(uri)?.use {
+                            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
+                                inSampleSize = sample
+                                inPreferredConfig = Bitmap.Config.RGB_565
+                            })
+                        }
+                    } else {
+                        val drawable = app.icon.constantState?.newDrawable()?.mutate() ?: app.icon
+                        drawable.toBitmap(96, 96, Bitmap.Config.ARGB_8888)
+                    }
+                    decoded?.also { iconCache.put(cacheKey, it) }
+                } catch (_: Exception) { null }
+            }
         }
     }
     if (bitmap != null) Image(bitmap!!.asImageBitmap(), null, Modifier.size(size).clip(RoundedCornerShape(12.dp)))
