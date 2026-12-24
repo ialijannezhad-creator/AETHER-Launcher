@@ -91,7 +91,9 @@ class MainActivity : ComponentActivity() {
 private fun AetherHome() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("aether_home", Context.MODE_PRIVATE) }
-    var apps by remember { mutableStateOf(loadApps(context)) }
+    var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
+    var reloadToken by remember { mutableStateOf(0) }
+    LaunchedEffect(reloadToken) { apps = withContext(Dispatchers.IO) { loadApps(context) } }
     var drawer by remember { mutableStateOf(false) }
     var setupDone by rememberSaveable { mutableStateOf(prefs.getBoolean("setup_done", false)) }
     var defaultHome by remember { mutableStateOf(isAetherDefault(context)) }
@@ -259,7 +261,7 @@ private fun AetherHome() {
                         Text("APP LIBRARY", color = accent, fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
                         Text("${apps.size} apps", color = ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    IconButton(onClick = { apps = loadApps(context) }) { Icon(Icons.Default.Refresh, null, tint = muted) }
+                    IconButton(onClick = { reloadToken++ }) { Icon(Icons.Default.Refresh, null, tint = muted) }
                     IconButton(onClick = { drawer = false }) { Icon(Icons.Default.Close, null, tint = muted) }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -315,7 +317,7 @@ private fun AetherHome() {
                     }
                     Text("Home screen", color = ink, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(14.dp))
-                    SettingRow("Refresh installed apps", "Update the app library") { apps = loadApps(context) }
+                    SettingRow("Refresh installed apps", "Update the app library") { reloadToken++; settings = false }
                     SettingRow("Choose dock apps", "Long-press an app in the library to customize") { settings = false; drawer = true }
                     SettingRow(if (defaultHome) "AETHER is the default launcher" else "Set AETHER as default", "Choose which app opens when you press Home") { askForDefaultHome() }
                     SettingRow("Change default launcher", "Switch back to One UI Home or another launcher") { try { context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } catch (_: Exception) { askForDefaultHome() } }
