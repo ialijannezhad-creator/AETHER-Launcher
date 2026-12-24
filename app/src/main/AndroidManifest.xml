@@ -8,6 +8,8 @@
     <application
         android:allowBackup="false"
         android:label="AETHER Launcher"
+        android:icon="@drawable/ic_launcher"
+        android:roundIcon="@drawable/ic_launcher"
         android:theme="@style/AetherTheme"
         android:supportsRtl="true">
         <activity
