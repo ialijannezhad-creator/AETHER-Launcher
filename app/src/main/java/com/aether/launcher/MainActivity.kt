@@ -3,7 +3,9 @@ package com.aether.launcher
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.app.role.RoleManager
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
@@ -38,6 +40,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -50,7 +56,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -88,6 +93,23 @@ private fun AetherHome() {
     val prefs = remember { context.getSharedPreferences("aether_home", Context.MODE_PRIVATE) }
     var apps by remember { mutableStateOf(loadApps(context)) }
     var drawer by remember { mutableStateOf(false) }
+    var setupDone by rememberSaveable { mutableStateOf(prefs.getBoolean("setup_done", false)) }
+    var defaultHome by remember { mutableStateOf(isAetherDefault(context)) }
+    val defaultHomeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        defaultHome = isAetherDefault(context)
+        if (defaultHome) { setupDone = true; prefs.edit().putBoolean("setup_done", true).apply() }
+    }
+    fun askForDefaultHome() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val manager = context.getSystemService(RoleManager::class.java)
+                if (manager != null && manager.isRoleAvailable(RoleManager.ROLE_HOME)) defaultHomeLauncher.launch(manager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                else defaultHomeLauncher.launch(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+            } else defaultHomeLauncher.launch(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+        } catch (_: Exception) {
+            try { context.startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+        }
+    }
     var settings by remember { mutableStateOf(false) }
     var folderDialog by remember { mutableStateOf(false) }
     var editingApp by remember { mutableStateOf<AppEntry?>(null) }
@@ -295,8 +317,27 @@ private fun AetherHome() {
                     Spacer(Modifier.height(14.dp))
                     SettingRow("Refresh installed apps", "Update the app library") { apps = loadApps(context) }
                     SettingRow("Choose dock apps", "Long-press an app in the library to customize") { settings = false; drawer = true }
+                    SettingRow(if (defaultHome) "AETHER is the default launcher" else "Set AETHER as default", "Choose which app opens when you press Home") { askForDefaultHome() }
+                    SettingRow("Change default launcher", "Switch back to One UI Home or another launcher") { try { context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } catch (_: Exception) { askForDefaultHome() } }
                     SettingRow("Wallpaper", "Uses your current Android wallpaper") { settings = false }
-                    SettingRow("About AETHER", "Version 2.0 · Home experience") { }
+                    SettingRow("About AETHER", "AETHER Launcher · Android") { }
+                }
+            }
+        }
+
+        if (!setupDone) {
+            Box(Modifier.fillMaxSize().background(Color(0xF20C0B12)).padding(24.dp), contentAlignment = Alignment.Center) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Color(0xFF1B1927)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(86.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xFF302747)), contentAlignment = Alignment.Center) { Icon(Icons.Default.Layers, null, tint = accent, modifier = Modifier.size(48.dp)) }
+                    Spacer(Modifier.height(20.dp))
+                    Text("WELCOME TO AETHER", color = accent, fontSize = 11.sp, letterSpacing = 2.2.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(9.dp))
+                    Text("Your home. Reimagined.", color = ink, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Set AETHER as your default home app to use your wallpaper, app spaces, folders and dock whenever you press Home.", color = muted, fontSize = 13.sp, lineHeight = 20.sp)
+                    Spacer(Modifier.height(22.dp))
+                    Button(onClick = { askForDefaultHome() }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Text("SET AS DEFAULT LAUNCHER") }
+                    TextButton(onClick = { setupDone = true; prefs.edit().putBoolean("setup_done", true).apply() }) { Text("Explore first", color = muted) }
                 }
             }
         }
@@ -359,13 +400,16 @@ private fun HomeApp(app: AppEntry, prefs: android.content.SharedPreferences, mod
 private fun AppIcon(app: AppEntry, prefs: android.content.SharedPreferences, size: androidx.compose.ui.unit.Dp) {
     val context = LocalContext.current
     val uri = prefs.getString("icon:${app.packageName}", null)?.let(Uri::parse)
-    val bitmap = remember(uri) {
-        try { uri?.let { context.contentResolver.openInputStream(it)?.use { stream -> BitmapFactory.decodeStream(stream) } } } catch (_: Exception) { null }
+    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = app.packageName, key2 = uri) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                if (uri != null) context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                else app.icon.toBitmap(96, 96, Bitmap.Config.ARGB_8888)
+            } catch (_: Exception) { null }
+        }
     }
-    if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.size(size).clip(RoundedCornerShape(12.dp)))
-    else AndroidView(factory = { android.widget.ImageView(it).apply {
-        setImageDrawable(app.icon); scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-    } }, modifier = Modifier.size(size))
+    if (bitmap != null) Image(bitmap!!.asImageBitmap(), null, Modifier.size(size).clip(RoundedCornerShape(12.dp)))
+    else Box(Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(Color(0x332D293A)), contentAlignment = Alignment.Center) { Icon(Icons.Default.Apps, null, tint = muted, modifier = Modifier.size(size * 0.55f)) }
 }
 
 @Composable
@@ -401,4 +445,15 @@ private fun launch(context: Context, packageName: String) {
     context.packageManager.getLaunchIntentForPackage(packageName)?.let {
         context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+}
+
+
+private fun isAetherDefault(context: Context): Boolean {
+    return try {
+        if (android.os.Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_HOME) == true
+        else {
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
+        }
+    } catch (_: Exception) { false }
 }
