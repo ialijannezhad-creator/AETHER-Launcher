@@ -25,6 +25,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -179,7 +180,7 @@ private fun AetherHome() {
                             val pkgs = parts.getOrNull(1)?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
                             Row(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(glass).clickable { folderName = name; folderApps = pkgs.toSet(); folderDialog = true }.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.FolderRounded, null, tint = accent, modifier = Modifier.size(25.dp))
+                                Icon(Icons.Default.Folder, null, tint = accent, modifier = Modifier.size(25.dp))
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(name, color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
